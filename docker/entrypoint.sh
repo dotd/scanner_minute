@@ -30,6 +30,14 @@ echo "[supervisor] realtime scanner pid=${SCANNER_PID}"
         echo "[supervisor] running industries scanner..."
         python /app/tst/industries_scanner/tst_industries_scanner.py || \
             echo "[supervisor] industries scanner exited with $?"
+        # Keep only the most recent INDUSTRIES_REPORTS_KEEP files
+        keep="${INDUSTRIES_REPORTS_KEEP:-168}"
+        report_dir="/app/data/industries_reports"
+        if [[ -d "${report_dir}" ]]; then
+            ls -1t "${report_dir}"/industries_ranking_*.txt 2>/dev/null \
+                | awk -v k="${keep}" 'NR>k' \
+                | xargs -r rm -f
+        fi
         sleep "${INDUSTRIES_INTERVAL_SECS:-3600}"
     done
 ) &

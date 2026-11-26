@@ -1,0 +1,33 @@
+# AWS deployment config for scanner_minute.
+# scripts/aws/*.sh read this file. AWS account is NOT hardcoded — the scripts
+# pull it from `aws sts get-caller-identity` at runtime so the same config
+# works across personal vs. work accounts.
+
+aws:
+  region: "us-east-1"
+
+ecr:
+  repo_name: "scanner-minute"
+  image_tag: "latest"
+
+ec2:
+  instance_type: "t3.medium"
+  key_name: "scanner-minute-key"
+  security_group_name: "scanner-minute-sg"
+  volume_size_gb: 30
+  # Instance Name tag — the deploy script reuses a running instance with
+  # this tag instead of launching a new one each deploy.
+  instance_name: "scanner-minute"
+
+iam:
+  role_name: "scanner-minute-ec2-role"
+  instance_profile_name: "scanner-minute-ec2-profile"
+
+eip:
+  # Tag applied to the Elastic IP so it's reused across deploys instead of
+  # allocating a fresh (and new-URL) one every time.
+  tag_name: "scanner-minute-eip"
+
+caddy:
+  # ACME contact email for Let's Encrypt. Required for HTTPS.
+  acme_email: "dotan.dicastro@gmail.com"

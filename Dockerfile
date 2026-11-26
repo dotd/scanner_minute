@@ -1,5 +1,7 @@
 # scanner_minute — single container with Node server + Python scanners.
-# Code is mounted at runtime; rebuild only when requirements or Dockerfile change.
+# Dependencies are layered near the top so code-only changes rebuild fast.
+# In AWS mode the image is self-contained (code baked in). Locally,
+# scripts/docker/run_local.sh mounts source dirs over /app/* for iteration.
 FROM python:3.11-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -30,13 +32,19 @@ RUN pip install -r /app/docker/requirements.txt
 COPY node_server/package.json /app/package.json
 RUN cd /app && npm install --omit=dev
 
-COPY docker/entrypoint.sh /app/docker/entrypoint.sh
+# Bake the application source so the image is self-contained for AWS.
+# run_local.sh mounts these paths as volumes to override for fast local iteration.
+COPY docker/ /app/docker/
+COPY ScannerMinute/ /app/ScannerMinute/
+COPY tst/ /app/tst/
+COPY node_server/ /app/node_server/
 RUN chmod +x /app/docker/entrypoint.sh
 
 ENV PYTHONPATH=/app \
     SCANNER_MINUTE_EMBEDDED_SERVER=1 \
     HOST=0.0.0.0 \
-    AUTH_ENABLED=1
+    AUTH_ENABLED=1 \
+    INDUSTRIES_REPORTS_KEEP=168
 
 EXPOSE 3000
 

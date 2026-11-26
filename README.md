@@ -176,17 +176,83 @@ workflows keep working.
 
 ---
 
-## 7. AWS deployment (stage 2)
+## 7. AWS deployment
 
-Scripts under `scripts/aws/` are the next milestone. Plan:
+Scripts under `scripts/aws/` package everything into a single EC2 host with
+Caddy in front of the app for automatic HTTPS. One idempotent deploy, then a
+fast update path for subsequent image pushes.
 
-1. Build + push image to ECR (account: dotan.dicastro@gmail.com).
-2. Provision an EC2 + Elastic IP, security group open on 80/443.
-3. Run Caddy in front of the Node server for automatic HTTPS via Let's
-   Encrypt, on a free `*.nip.io` subdomain pointing at the Elastic IP.
-4. Add the Elastic-IP-based redirect URI to the Google OAuth client.
+### One-time setup
 
-Not written yet; see task tracker.
+- `aws` CLI installed and authenticated (`aws sts get-caller-identity` works).
+- `docker buildx` available (ships with modern Docker Desktop).
+- Inside `configs/aws.yaml`, adjust `region`, `instance_type`, or the
+  `caddy.acme_email` if you want different defaults. Account is read at
+  runtime — no need to hardcode.
+
+### First deploy
+
+```bash
+./scripts/aws/deploy.sh
+```
+
+What it does, in order:
+
+1. Logs in to ECR, creates the `scanner-minute` repo if needed.
+2. Builds the image for `linux/amd64` and pushes `:latest`.
+3. Ensures a key pair, security group (SSH from your current IP; 80/443 open
+   to the world), IAM role with `AmazonEC2ContainerRegistryReadOnly`.
+4. Allocates a tagged Elastic IP (reused on future deploys — the URL stays
+   stable) and launches an Ubuntu 24.04 instance if one isn't tagged yet.
+5. Associates the Elastic IP with the instance.
+6. Prints the resulting URL (`https://<dashed-ip>.nip.io/`) and the OAuth
+   redirect URI, then pauses so you can add the redirect URI to your Google
+   Cloud Console OAuth client. Press Enter to continue.
+7. SSHes in, installs Docker + compose, writes a `scanner-minute.service`
+   systemd unit so the stack comes up on reboot.
+8. Rsyncs `api_keys/` (minus `oauth.env`, whose values are written to
+   `~/scanner_minute/.env` on the host) and `docker/aws/{compose,Caddyfile}`.
+9. `docker compose pull && docker compose up -d` on the instance.
+
+Caddy takes ~30–60s on first boot to fetch the Let's Encrypt cert. After
+that, visit `https://<dashed-ip>.nip.io/`.
+
+### Update (after code change)
+
+```bash
+./scripts/aws/update.sh
+```
+
+Builds+pushes a new image, then pulls+restarts on the instance. No infra
+work — much faster than a full deploy.
+
+### Inspect / manage
+
+```bash
+./scripts/aws/check.sh            # state + docker compose ps
+./scripts/aws/check.sh logs       # tail both containers
+./scripts/aws/check.sh logs app   # tail just the scanner-minute app
+./scripts/aws/check.sh ssh        # ssh into the host
+./scripts/aws/check.sh restart    # compose restart
+```
+
+### Tear down
+
+```bash
+./scripts/aws/destroy.sh                     # terminate EC2 + release EIP
+./scripts/aws/destroy.sh --keep-eip          # keep the URL for next time
+./scripts/aws/destroy.sh --delete-sg \
+    --delete-iam --delete-ecr                # also nuke SG, IAM, ECR repo
+```
+
+### What the EIP buys you
+
+The Elastic IP is tagged `scanner-minute-eip` and reused across deploys.
+That matters because the nip.io subdomain is derived from the IP
+(`34.201.5.12` → `34-201-5-12.nip.io`). If the IP changes, so does the URL,
+which also invalidates the Google OAuth redirect URI. `--keep-eip` on
+teardown preserves it; leaving it out releases it (AWS charges ~$3.60/mo
+for an unattached EIP).
 
 ---
 

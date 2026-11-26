@@ -1,0 +1,13 @@
+# Caddy proxies the public internet to the internal app container.
+# HTTPS is automatic — Caddy requests a Let's Encrypt certificate for
+# SITE_DOMAIN on first start (requires ports 80 and 443 reachable + DNS
+# pointing at this host).
+
+{
+    email {$CADDY_ACME_EMAIL}
+}
+
+{$SITE_DOMAIN} {
+    encode gzip
+    reverse_proxy app:3000
+}
